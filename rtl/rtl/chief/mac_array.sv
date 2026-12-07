@@ -16,7 +16,10 @@
 module mac_array
 import chief_pkg::*; #(
 
-    parameter int TT = 8
+    parameter int TT    = 8,
+
+    // Accumulator width of each MAC cell (saturating)
+    parameter int ACC_W = MAC_ARRAY_ACC_W
 
 )(
 
@@ -46,7 +49,7 @@ import chief_pkg::*; #(
     // Full accumulator tile
     //----------------------------------------------------------
 
-    output logic signed [15:0] accum_o [0:TT-1][0:TT-1]
+    output logic signed [ACC_W-1:0] accum_o [0:TT-1][0:TT-1]
 );
 
     //----------------------------------------------------------
@@ -61,7 +64,9 @@ import chief_pkg::*; #(
 
             for (c = 0; c < TT; c++) begin : GEN_COL
 
-                mac_cell u_mac (
+                mac_cell #(
+                    .ACC_WIDTH(ACC_W)
+                ) u_mac (
 
                     .clk      (clk),
 

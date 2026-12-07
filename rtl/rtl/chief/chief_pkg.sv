@@ -18,7 +18,22 @@ typedef struct packed {
     logic [3:0] exp;
     logic [2:0] mant;
 } chief_scaler_e4m3_t;
+
+parameter int E4M3_M = 3; 
+parameter int E4M3_E = 4;
 // } fp4_scaler_e4m3_t;
+
+function automatic logic e4m3_is_zero(chief_scaler_e4m3_t x);
+    return x[6:0] == '0;
+endfunction
+
+function automatic logic e4m3_is_nan(chief_scaler_e4m3_t x);
+    return &x[6:0];
+endfunction
+
+function automatic logic e4m3_is_subnormal(chief_scaler_e4m3_t x);
+    return (x.exp == '0) && !e4m3_is_zero(x);
+endfunction
 
 typedef struct packed {
     logic sign;
@@ -45,6 +60,19 @@ typedef struct packed {
     logic [7:0] exp;
     logic [6:0] mant;
 } bf16_t;
+
+
+
+function automatic int IEEE_EXP_BIAS(int EXP_WIDTH);
+    return (1 << (EXP_WIDTH-1)) - 1;
+endfunction
+
+parameter int BF16_E = 8;
+parameter int BF16_M = 7;
+
+parameter int MAC_ARRAY_ACC_W = 13;
+parameter int MAC_ARRAY_ACC_EXP_BIAS = -2;
+parameter int MAC_ARRAY_ACC_M = -MAC_ARRAY_ACC_EXP_BIAS;
     
 endpackage : chief_pkg
  

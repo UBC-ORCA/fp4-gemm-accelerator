@@ -72,14 +72,14 @@ module cve2_cf_mac_unit
     logic [4:0]  scalar_waddr;
     assign scalar_waddr = req_instr_i[11:7];
     
-    logic signed [15:0] scale_tile_value [0:N_SCALE_UNITS-1]; 
+    logic signed [chief_pkg::MAC_ARRAY_ACC_W-1:0] scale_tile_value [0:N_SCALE_UNITS-1]; 
 
     logic [31:0] act_scale_lo, act_scale_hi;
     logic [31:0] weight_scale_lo, weight_scale_hi;
     logic        act_scale_ready, weight_scale_ready;
     logic        snapshot_valid;
 
-    logic signed [15:0] tile_snapshot [0:TT-1][0:TT-1];
+    logic signed [chief_pkg::MAC_ARRAY_ACC_W-1:0] tile_snapshot [0:TT-1][0:TT-1];
 
     logic                snapshot_valid_q;
     logic                act_scale_valid_q;
@@ -94,7 +94,7 @@ module cve2_cf_mac_unit
     // logic [31:0]        ctx_weight_scale_hi;
     logic [63:0]        ctx_weight_scale_packed;
     logic [7:0][7:0]    ctx_weight_scale;
-    logic signed [15:0] ctx_tile_snapshot [0:TT-1][0:TT-1];
+    logic signed [chief_pkg::MAC_ARRAY_ACC_W-1:0] ctx_tile_snapshot [0:TT-1][0:TT-1];
 
     logic                context_ready;
     logic                context_accept;
@@ -351,7 +351,8 @@ module cve2_cf_mac_unit
     );
 
     mac_array #(
-        .TT(TT)
+        .TT   (TT),
+        .ACC_W(chief_pkg::MAC_ARRAY_ACC_W)
     ) u_array (
         .clk                  (clk_i),
         .rst_n                (rst_ni),
@@ -386,51 +387,7 @@ module cve2_cf_mac_unit
         .bank_sel             (bram_bank_sel)
     );
 
-`ifdef CHIEF_LEGACY_SCALE
-    //------------------------------------------------------------
-    // Legacy scale unit: one e4m3_scale per lane
-    //------------------------------------------------------------
-    logic [7:0] scaleA [0:N_SCALE_UNITS-1];
-    logic [7:0] scaleW [0:N_SCALE_UNITS-1];
-    logic [N_SCALE_UNITS-1:0] scale_rd_end_tok;
-    logic [N_SCALE_UNITS-1:0] scale_wr_end_tok;
-    generate
-        for (genvar i = 0; i < N_SCALE_UNITS; ++i) begin : gen_scale_unit
-            e4m3_scale #(
-                .TILE_EXP_BIAS(-2)
-            ) e4m3_scale (
-                .clk_i             (clk_i),
-                .rst_ni            (rst_ni),
-                .input_valid_i     (scale_rd_valid[i]),
-                .tile_i            (scale_tile_value[i]),
-                .a_scale_i         (scaleA[i]),
-                .w_scale_i         (scaleW[i]),
-                .bram_acc_i        (scale_accum_in[i]),
-                .bram_rd_col_addr_i(scale_ctx_col),
-                .bram_rd_row_addr_i(scale_ctx_row_group),
-                .out_valid_o       (scale_write_valid[i]),
-                .bram_acc_o        (scale_accum_out[i]),
-                .bram_wr_col_addr_o(scale_wr_col_vec[i]),
-                .bram_wr_row_addr_o(scale_wr_row_group_vec[i]),
-                .end_tok_i         (scale_rd_end_tok[i]),
-                .end_tok_o         (scale_wr_end_tok[i])
-            );
 
-
-            // Use the T+1 context coordinate: the snapshot is combinational but the
-            // accumulator comes back from BRAM a cycle late, and mac_scale_accum latches
-            // both into the same stage-1 register, so they must be presented together.
-
-            // Address mapping from context address to scale unit inputs
-            assign scaleA[i] = ctx_act_scale[scale_ctx_row_group*N_SCALE_UNITS + i];
-            assign scaleW[i] = ctx_weight_scale[scale_ctx_col];
-            assign scale_accum_in[i] = bram_rd_data[i]; 
-            assign scale_tile_value[i] = ctx_tile_snapshot[scale_ctx_row_group*N_SCALE_UNITS + i]
-                                                          [scale_ctx_col];
-
-        end : gen_scale_unit
-    endgenerate 
-`else
     //------------------------------------------------------------
     // Scale + accumulate array (N_SCALE_UNITS lanes, shared weight scale)
     //------------------------------------------------------------
@@ -468,10 +425,10 @@ module cve2_cf_mac_unit
         end : gen_scale_lane
     endgenerate
 
-    scale_accum_array_e4m3 #(
+    scale_accum_array_fma #(
         .N_SCALE_UNITS (N_SCALE_UNITS),
         .TILE_INT_BIAS (-2),
-        .TILE_INT_WIDTH(16),
+        .TILE_INT_WIDTH(chief_pkg::MAC_ARRAY_ACC_W),
         .COL_AW        (3),
         .ROW_AW        (1)
     ) u_scale_array (
@@ -491,7 +448,6 @@ module cve2_cf_mac_unit
         .end_tok_i              (scale_rd_end_tok[0]),
         .end_tok_o              (scale_out_end_tok)
     );
-`endif // CHIEF_LEGACY_SCALE
 
 
     mac_scale_fsm #(
