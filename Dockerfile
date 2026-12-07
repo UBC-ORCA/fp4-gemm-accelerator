@@ -39,6 +39,8 @@ RUN apt-get update && \
         libelf-dev \
         liblz4-dev \
         libtinfo6 \
+	vim \
+	nano \
     && rm -rf /var/lib/apt/lists/*
 
 ###############################################################################
