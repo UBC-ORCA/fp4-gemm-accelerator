@@ -12,7 +12,8 @@
 set -euo pipefail
 
 # always run from this script's dir (rtl/) so the relative sim/hex/data paths
-# resolve and uart_out.txt lands here, matching the manual launch command
+# resolve and uart_<dataset>_<size>_inference_<version>.log lands here, matching
+# the manual launch command
 cd "$(dirname "$(readlink -f "$0")")"
 
 SIM=./build/openhwgroup_cve2_cve2_top_0.1/lint-verilator/Vcve2_top
@@ -51,8 +52,9 @@ Options:
   --print-every N   TB status interval in cycles   (default: 5000000)
   --quiet           minimal TB output (huge print-every, traces off)
   --max-cycles N    cycle cap                       (default: 5e14)
-  --no-uart         do not write uart_out.txt (still prints to stdout)
-  --save [FILE]     tee stdout to FILE (default: <version>_<dataset>.log)
+  --no-uart         do not write uart_<dataset>_<size>_inference_<version>.log
+                    (still prints to stdout)
+  --save [FILE]     tee stdout to FILE (default: <version>_<dataset>_<size>.log)
   -y, --yes         skip the dataset / N_SAMPLES confirmation prompt
   -h, --help        show this help
 EOF
@@ -108,6 +110,11 @@ fi
 DIR="${VDIR[$VERSION]}"
 HEX="../sw/$DIR/inference.hex"
 DATA="../sw/headers/${DATASET}/test_${SIZE}.bin"
+IMG_BYTES=784                                  # legacy .bin: raw pixels, no scales
+if [[ $VERSION == nvfp4 ]]; then
+  DATA="../sw/headers_nv/${DATASET}/test_${SIZE}.bin"
+  IMG_BYTES=392                                # NVFP4 .bin: packed FP4 codes + E4M3 scales
+fi
 
 if [[ $YES -eq 0 && -t 0 ]]; then
   case "$SIZE" in 8) N=8 ;; 80) N=80 ;; 400) N=400 ;; 1k) N=1000 ;; 2k) N=2000 ;; 10k) N=10000 ;; *) N="$SIZE" ;; esac
@@ -131,7 +138,7 @@ make -C "../sw/$DIR" -f inference.mk DATASET="$DATASET" SIZE="$SIZE" -B \
 [[ -f "$HEX"  ]] || { echo "error: hex not found after build: $HEX" >&2; exit 1; }
 
 # assemble the launch command
-ARGS=("$HEX" --data "$DATA" --max-cycles "$MAX_CYCLES" --print-every "$PRINT_EVERY")
+ARGS=("$HEX" --data "$DATA" --img-bytes "$IMG_BYTES" --max-cycles "$MAX_CYCLES" --print-every "$PRINT_EVERY")
 [[ $TRACE_IF -eq 1 ]] && ARGS+=(--trace-if)
 [[ $TRACE_D  -eq 1 ]] && ARGS+=(--trace-d)
 [[ $TRACE_WAVE -eq 1 ]] && ARGS+=(--trace-wave)
@@ -141,8 +148,8 @@ echo "[run] version=$VERSION  dataset=$DATASET size=test_${SIZE}.bin  traces=if:
 echo "[run] $SIM ${ARGS[*]}"
 
 if [[ $SAVE -eq 1 ]]; then
-  [[ -n "$LOGFILE" ]] || LOGFILE="${VERSION}_${DATASET}.log"
-  echo "[run] tee -> $LOGFILE   (uart_out.txt also written by the TB)"
+  [[ -n "$LOGFILE" ]] || LOGFILE="${VERSION}_${DATASET}_${SIZE}.log"
+  echo "[run] tee -> $LOGFILE   (uart_${DATASET}_${SIZE}_inference_${VERSION}.log also written by the TB)"
   "$SIM" "${ARGS[@]}" 2>&1 | tee "$LOGFILE"
 else
   "$SIM" "${ARGS[@]}"

@@ -104,7 +104,7 @@ CFLAGS := \
 
 # FPGA=1 uses start_fpga.S + auto-incrementing UART pointer; FPGA=0 (default)
 # uses the simulator start.S / UART.
-CFLAGS += -DIMAGE_BIN_FILE='"test_$(SIZE).bin"' -DN_SAMPLES=$(N_SAMPLES)
+CFLAGS += -DIMAGE_BIN_FILE='"test_$(SIZE).bin"' -DN_SAMPLES=$(N_SAMPLES) -DIMG_BYTES=392
 
 FPGA ?= 0
 ifeq ($(FPGA),1)
@@ -117,7 +117,7 @@ endif
 
 LDFLAGS := \
 	-I ../generic \
-	-I ../headers/$(DATASET) \
+	-I ../headers_nv/$(DATASET) \
 	-T $(LINKER_SCRIPT) \
 	-Wl,-Map=$(MAP_FILE)
 

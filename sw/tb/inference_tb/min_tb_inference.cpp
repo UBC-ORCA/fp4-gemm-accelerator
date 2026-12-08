@@ -11,6 +11,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -30,16 +31,42 @@ double sc_time_stamp() { return static_cast<double>(main_time); }
 // only when logging is enabled (default on; disable with --no-uart).
 static std::ofstream uart_log;
 
-// derive the UART log filename from the software directory in the hex path, so
-// each version writes its own file instead of clobbering a shared one, e.g.
-//   ".../sw/inference_fp4mac/inference.hex" -> "uart_out_inference_fp4mac.txt"
-static std::string uart_name_from_hex(const std::string& hex_path) {
-  size_t slash = hex_path.find_last_of('/');
-  if (slash == std::string::npos) return "uart_out.txt";   // no dir -> default
-  std::string dir   = hex_path.substr(0, slash);            // strip "/inference.hex"
-  size_t prev      = dir.find_last_of('/');
-  std::string leaf = (prev == std::string::npos) ? dir : dir.substr(prev + 1);
-  return leaf.empty() ? "uart_out.txt" : ("uart_out_" + leaf + ".txt");
+// name of the directory holding a file, "" if the path has no directory
+//   "../sw/headers_nv/mnist/test_400.bin" -> "mnist"
+static std::string parent_dir_name(const std::string& path) {
+  size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos) return "";
+  std::string dir = path.substr(0, slash);
+  size_t prev = dir.find_last_of('/');
+  return (prev == std::string::npos) ? dir : dir.substr(prev + 1);
+}
+
+// dataset size from the data file name, "" if there is none
+//   "../sw/headers_nv/mnist/test_400.bin" -> "400"
+static std::string dataset_size(const std::string& path) {
+  size_t slash = path.find_last_of('/');
+  std::string stem = (slash == std::string::npos) ? path : path.substr(slash + 1);
+  if (stem.size() > 4 && stem.compare(stem.size() - 4, 4, ".bin") == 0)
+    stem.erase(stem.size() - 4);
+  if (stem.compare(0, 5, "test_") == 0)
+    stem.erase(0, 5);
+  return stem;
+}
+
+// derive the UART log filename from the dataset dir and size in the data path and
+// the software dir in the hex path, so each dataset, size and version writes its own
+// file instead of clobbering a shared one, e.g.
+//   --data ../sw/headers_nv/mnist/test_400.bin + ../sw/inference_nvfp4/inference.hex
+//   -> "uart_mnist_400_inference_nvfp4.log"
+static std::string uart_name(const std::string& hex_path, const std::string& data_path) {
+  std::string dataset = parent_dir_name(data_path);
+  std::string size    = dataset_size(data_path);
+  std::string version = parent_dir_name(hex_path);
+  std::string name = "uart";
+  if (!dataset.empty()) name += "_" + dataset;
+  if (!size.empty())    name += "_" + size;
+  if (!version.empty()) name += "_" + version;
+  return name + ".log";
 }
 
 static constexpr uint32_t IMEM_BASE  = 0x00000000u;
@@ -52,11 +79,16 @@ static constexpr uint32_t DMEM_BYTES = 512 * 1024;
 static constexpr uint32_t IMG_LOAD_ADDR  = 0xFFFF0010u;
 static constexpr uint32_t IMG_LABEL_ADDR = 0xFFFF0014u;
 static constexpr uint32_t IMG_PRED_ADDR  = 0xFFFF0018u;
-static constexpr uint32_t IMG_STAGE_ADDR = 0x80070000u;   // in DMEM
-static constexpr uint32_t IMG_PIXELS     = 784u;
+static constexpr uint32_t IMG_NUM_SCALES_ADDR  = 0xFFFF001Cu;
+static constexpr uint32_t IMG_STAGE_ADDR       = 0x80070000u; // in DMEM
+static constexpr uint32_t IMG_SCALE_STAGE_ADDR = 0x80071000u; // in DMEM, past the image codes
+
+// bytes per image in the .bin: 784 raw pixels (legacy), 392 packed FP4 codes (--img-bytes 392)
+static uint32_t IMG_PIXELS = 784u;
 
 // host-side dataset, loaded once from a raw .bin (not compiled into the ELF)
-static std::vector<uint8_t> host_images, host_labels, host_preds;
+static std::vector<uint8_t> host_images, host_labels, host_preds, host_scales;
+static uint32_t scales_per_image = 0;          // one per block of (block size) inputs
 static uint32_t img_label = 0, img_pred = 0;   // latched for the selected sample
 
 
@@ -128,7 +160,8 @@ static size_t load_hex(const std::string& path) {
   return written;
 }
 
-// file layout: [u32 n] then n*784 image bytes, then n labels, then n preds
+// file layout: [u32 n] then n*IMG_PIXELS image bytes, then n labels, then n preds,
+// then the layer 1 scales, one per block per image (none in the legacy .bin)
 static uint32_t load_dataset(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
   if (!f) return 0;
@@ -140,6 +173,9 @@ static uint32_t load_dataset(const std::string& path) {
   f.read(reinterpret_cast<char*>(host_images.data()), host_images.size());
   f.read(reinterpret_cast<char*>(host_labels.data()), n);
   f.read(reinterpret_cast<char*>(host_preds.data()),  n);
+  // the scales are whatever is left in the file: read from here to the end
+  host_scales.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+  scales_per_image = n ? (uint32_t)(host_scales.size() / n) : 0;
   return n;
 }
 
@@ -152,7 +188,7 @@ int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "Usage: " << argv[0]
               << " <inference.hex> [--data FILE] [--max-cycles N] [--print-every N]"
-                 " [--stall-after N]"
+                 " [--stall-after N] [--img-bytes N]"
                  " [--trace-if] [--trace-d] [--trace-wave] [--no-uart] [--uart-file NAME]\n";
     return 1;
   }
@@ -166,7 +202,7 @@ int main(int argc, char** argv) {
   bool trace_d           = false;
   bool trace_wave        = false;
   bool uart_file         = true;   // tee UART to a file (disable: --no-uart)
-  std::string uart_path;           // explicit --uart-file NAME (else derived from hex dir)
+  std::string uart_path;           // explicit --uart-file NAME (else derived from data + hex dirs)
 
   for (int i = 2; i < argc; i++) {
     std::string a = argv[i];
@@ -179,13 +215,14 @@ int main(int argc, char** argv) {
     else if (a == "--trace-wave") trace_wave = true;
     else if (a == "--no-uart")  uart_file = false;
     else if (a == "--uart-file" && i+1 < argc) uart_path = argv[++i];
+    else if (a == "--img-bytes" && i+1 < argc) IMG_PIXELS = (uint32_t)std::stoul(argv[++i]);
     else { std::cerr << "Unknown arg: " << a << "\n"; return 1; }
   }
 
   // open the UART tee file only if enabled (otherwise it is never created).
-  // name defaults to the software dir in the hex path; --uart-file overrides.
+  // name defaults to the dataset and software dirs; --uart-file overrides.
   if (uart_file) {
-    if (uart_path.empty()) uart_path = uart_name_from_hex(hex_path);
+    if (uart_path.empty()) uart_path = uart_name(hex_path, data_path);
     uart_log.open(uart_path);
     std::cout << "[TB] UART -> " << uart_path << "\n";
   }
@@ -199,7 +236,8 @@ int main(int argc, char** argv) {
       std::cerr << "[TB] ERROR: could not load dataset " << data_path << "\n";
       return 1;
     }
-    std::cout << "[TB] Dataset " << data_path << " (" << nimg << " images)\n";
+    std::cout << "[TB] Dataset " << data_path << " (" << nimg << " images, "
+              << IMG_PIXELS << " B/image, " << scales_per_image << " scales/image)\n";
   }
 
   Vcve2_top* dut = new Vcve2_top();
@@ -313,6 +351,7 @@ int main(int argc, char** argv) {
       if (!d_resp_is_write) {
         if      (d_resp_addr == IMG_LABEL_ADDR) rdata = img_label;
         else if (d_resp_addr == IMG_PRED_ADDR)  rdata = img_pred;
+        else if (d_resp_addr == IMG_NUM_SCALES_ADDR) rdata = scales_per_image;
         else if (imem_translate(d_resp_addr, off)) rdata = load_le_u32(imem, off);
         else if (dmem_translate(d_resp_addr, off)) {
           rdata = load_le_u32(dmem, off);
@@ -343,7 +382,7 @@ int main(int argc, char** argv) {
     bool d_fire  = dut->data_req_o  && dut->data_gnt_i;
 
     // Settled value the coming posedge will latch into the accumulators
-    if (dut->rootp->cve2_top__DOT__u_cve2_core__DOT__cf_unit_i__DOT__mac_en) {
+    if (dut->rootp->cve2_top__DOT__u_cve2_core__DOT__cf_unit_i__DOT__u_ctrl__DOT__mac_en_o) {
       mac_en_cycles++;
     }
 
@@ -369,7 +408,8 @@ int main(int argc, char** argv) {
                   || d_resp_addr == DONE_MMIO_ADDR
                   || d_resp_addr == IMG_LOAD_ADDR
                   || d_resp_addr == IMG_LABEL_ADDR
-                  || d_resp_addr == IMG_PRED_ADDR;
+                  || d_resp_addr == IMG_PRED_ADDR
+                  || d_resp_addr == IMG_NUM_SCALES_ADDR;
         bool known = mmio
                   || ((imem_translate(d_resp_addr, tmp)
                        || dmem_translate(d_resp_addr, tmp))
@@ -439,7 +479,7 @@ int main(int argc, char** argv) {
           done_seen  = true;
           done_cycle = cyc;
         } else if (d_resp_addr == IMG_LOAD_ADDR) {
-          // stage the selected sample's 784 pixels into DMEM, latch label/pred
+          // stage the selected sample's image bytes into DMEM, latch label/pred
           uint32_t idx = wdata;
           uint32_t off = 0;
           if (idx < host_labels.size() && dmem_translate(IMG_STAGE_ADDR, off)) {
@@ -447,6 +487,13 @@ int main(int argc, char** argv) {
                         &host_images[(size_t)idx * IMG_PIXELS], IMG_PIXELS);
             img_label = host_labels[idx];
             img_pred  = host_preds[idx];
+
+            // stage this sample's layer 1 scales, one byte per block
+            uint32_t scale_off = 0;
+            if (scales_per_image && dmem_translate(IMG_SCALE_STAGE_ADDR, scale_off)) {
+              std::memcpy(&dmem[scale_off],
+                          &host_scales[(size_t)idx * scales_per_image], scales_per_image);
+            }
             static int dbg_load = 0;
             if (dbg_load < 3) {
               std::printf("[DBG LOAD] idx=%u off=0x%x staged=[%u %u %u] "
