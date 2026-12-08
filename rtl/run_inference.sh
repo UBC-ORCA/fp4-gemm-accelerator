@@ -52,7 +52,7 @@ Options:
   --max-cycles N    cycle cap                       (default: 5e14)
   --no-uart         do not write uart_<dataset>_<size>_inference_<version>.log
                     (still prints to stdout)
-  --save [FILE]     tee stdout to FILE (default: <version>_<dataset>.log)
+  --save [FILE]     tee stdout to FILE (default: <version>_<dataset>_<size>.log)
   -y, --yes         skip the dataset / N_SAMPLES confirmation prompt
   -h, --help        show this help
 EOF
@@ -141,7 +141,7 @@ echo "[run] version=$VERSION  dataset=$DATASET size=test_${SIZE}.bin  traces=if:
 echo "[run] $SIM ${ARGS[*]}"
 
 if [[ $SAVE -eq 1 ]]; then
-  [[ -n "$LOGFILE" ]] || LOGFILE="${VERSION}_${DATASET}.log"
+  [[ -n "$LOGFILE" ]] || LOGFILE="${VERSION}_${DATASET}_${SIZE}.log"
   echo "[run] tee -> $LOGFILE   (uart_${DATASET}_${SIZE}_inference_${VERSION}.log also written by the TB)"
   "$SIM" "${ARGS[@]}" 2>&1 | tee "$LOGFILE"
 else
