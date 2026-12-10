@@ -169,6 +169,8 @@ module mac_controller #(
     logic [4:0] scalar_waddr_q;
     logic        brd_phase_q, brd_phase_d;   // BRAM read: 0=issue read, 1=capture+writeback
 
+
+    /* Main controller dispatch logic  */
     always_ff @(posedge clk_i or negedge rst_ni) begin
         if (!rst_ni) begin
             brd_phase_q        <= 1'b0;
@@ -229,6 +231,8 @@ module mac_controller #(
             end
         end
     end
+
+
 
     // VMAC decode logic
     // Calculates the base offset for the vector register file, 
@@ -323,13 +327,11 @@ module mac_controller #(
 
                 if (vmac_op_check(op_q)) begin 
                     if (data_gnt_i) begin
-                        if (data_rvalid_i) begin
-                            if (count_q == vrf_last_elem_q) begin
-                                state_d = DONE;
-                                count_d = '0;
-                            end else begin
-                                count_d = count_q + 1'b1;
-                            end
+                        if (count_q == vrf_last_elem_q) begin
+                            state_d = DONE;
+                            count_d = '0;
+                        end else begin
+                            count_d = count_q + 1'b1;
                         end
                     end
                 end
@@ -343,6 +345,11 @@ module mac_controller #(
                 state_d = IDLE;
             end
         endcase
+    end
+
+    /* VMAC controller state transition logic */
+    always_ff @(posedge clk_i or negedge rst_ni) begin
+        
     end
 
     // Output Decode Logic
@@ -476,11 +483,11 @@ module mac_controller #(
     // Simulation debugging hooks
 `ifdef MAC_DEBUG
     always_ff @(posedge clk_i) begin
-        if (rst_ni && (op_q == cve2_pkg::OP_VMAC) && data_rvalid_i) begin
+        if (rst_ni && vmac_op_check(op_q) && data_rvalid_i) begin
             $display(
-                "[%0t] [VMAC] vreg=v%0d elem=%0d flat=%0d vrf=%08x mem_addr=%08x weight=%08x mem_req=%0b mem_gnt=%0b mem_rvalid=%0b mac_en=%0b",
+                "[%0t] [VMAC] vreg=v%0d elem=%0d flat=%0d vrf=%08x mem_addr=%08x weight=%08x mem_gnt=%0b mem_rvalid=%0b mac_en=%0b",
                 $time, mac_vrf_addr, elem_idx, count_q, mac_vrf_rdata_i,
-                base_q + (count_q << 2), data_rdata_i, mem_req_sent_q, data_gnt_i, data_rvalid_i, mac_en_o
+                data_addr_o, data_rdata_i, data_gnt_i, data_rvalid_i, mac_en_o
             );
         end
     end
