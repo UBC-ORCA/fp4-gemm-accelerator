@@ -280,6 +280,16 @@ static inline uint32_t bram_rd(uint32_t tile, uint32_t row, uint32_t col) {
 // Lo half of vreg: elements 0..15 = block 2*vreg, then its two scale words
 static inline __attribute__((always_inline))
 void do_ktile_half_lo(int vreg, const uint32_t *As, const uint32_t *Ws, const uint32_t *weights) {
+    register uint32_t as_lo, as_hi, ws_lo, ws_hi;
+    as_lo = As[0];
+    as_hi = As[1];
+    ws_lo = Ws[0];
+    ws_hi = Ws[1];
+
+    /* Makes sure that compiler puts all of the value before VMAC */
+    __asm__ volatile("" :: "r"(as_lo), "r"(as_hi), "r"(ws_lo), "r"(ws_hi));
+
+
     switch (vreg) {
         case  0: VMAC64L(0, weights, 4 * (2*0  ) * BS); break;
         case  1: VMAC64L(1, weights, 4 * (2*1  ) * BS); break;
@@ -315,13 +325,22 @@ void do_ktile_half_lo(int vreg, const uint32_t *As, const uint32_t *Ws, const ui
         case 31: VMAC64L(31, weights, 4 * (2*31  ) * BS); break;
         default: break;
     }
-    MAC_AS(As[0], As[1]);   // apply activation scales
-    MAC_WS(Ws[0], Ws[1]);   // apply weight scales
+    MAC_AS(as_lo, as_hi);   // apply activation scales
+    MAC_WS(ws_lo, ws_hi);   // apply weight scales
 }
 
 // Hi half of vreg: elements 16..31 = block 2*vreg+1, then its two scale words
 static inline __attribute__((always_inline))
 void do_ktile_half_hi(int vreg, const uint32_t *As, const uint32_t *Ws, const uint32_t *weights) {
+    register uint32_t as_lo, as_hi, ws_lo, ws_hi;
+    as_lo = As[0];
+    as_hi = As[1];
+    ws_lo = Ws[0];
+    ws_hi = Ws[1];
+
+    /* Makes sure that compiler puts all of the value before VMAC */
+    __asm__ volatile("" :: "r"(as_lo), "r"(as_hi), "r"(ws_lo), "r"(ws_hi));
+
     switch (vreg) {
         case  0: VMAC64H(0, weights, 4 * (2*0+1) * BS); break;
         case  1: VMAC64H(1, weights, 4 * (2*1+1) * BS); break;
@@ -357,8 +376,8 @@ void do_ktile_half_hi(int vreg, const uint32_t *As, const uint32_t *Ws, const ui
         case 31: VMAC64H(31, weights, 4 * (2*31+1) * BS); break;
         default: break;
     }
-    MAC_AS(As[0], As[1]);   // apply activation scales
-    MAC_WS(Ws[0], Ws[1]);   // apply weight scales
+    MAC_AS(as_lo, as_hi);   // apply activation scales
+    MAC_WS(ws_lo, ws_hi);   // apply weight scales
 }
 
 // Both halves of a vreg: two blocks, two scale pairs (As/Ws hold 4 words)
