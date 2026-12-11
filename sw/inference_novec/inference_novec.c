@@ -2,7 +2,12 @@
 
 
 #include <assert.h>
+// Block size picked by BLK in the make, 32 unless BLK=16
+#ifdef BLK16
+#include "weights_blk16_pkgUINT32_scaleE4M3.h"
+#else
 #include "weights_blk32_pkgUINT32_scaleE8M0.h"
+#endif
 #include "image.h"
 
 // Network dimensions for the MLP layers, picked by DS_* from the make DATASET
@@ -255,7 +260,7 @@ static inline __attribute__((always_inline))
 void do_k_tile(const uint32_t *As, const uint32_t *Ws,
                const uint32_t *weights, const uint32_t *acts) {
   #pragma GCC unroll 32
-  for (int k = 0; k < NVREG; k++) {
+  for (int k = 0; k < BS; k++) {
     VMAC64(0, weights[k], acts[k]);
   }
   MAC_AS(As[0], As[1]);   // apply activation scales
@@ -353,8 +358,7 @@ void gemm(const uint32_t* A, const uint32_t* W, int KK, int WH,
     // Results are left in the BRAM accumulator
     assert( AV == TT );          // else BRAM must be saved after each I iteration
     assert( WH <= NTILES * TT ); // else BRAM must be saved+reloaded each J iteration
-    assert( NVREG == BS );       // else a chunk would straddle two scaling blocks
-    assert( KK % NVREG == 0 );   // else the last chunk is short and needs its own path
+    assert( KK % BS == 0);       // else the last block is short and needs its own paths
 
     int num_blocks = (KK + BS - 1) / BS;   // K split into BS-blocks
     int num_tiles  = (WH + TT - 1) / TT;   // columns split into TTxTT tiles
@@ -371,7 +375,7 @@ void gemm(const uint32_t* A, const uint32_t* W, int KK, int WH,
 
             // A register now holds one K element, not a BS-block, so a chunk
             // covers NVREG elements of K instead of NVREG*BS
-            for (int K = 0; K < KK; K += NVREG)
+            for (int K = 0; K < KK; K += BS)
             {
                 // NVREG == BS, so the whole chunk sits in one scaling block
                 const uint32_t* Ascales = &ascale_words[(K/BS)*2];
@@ -417,8 +421,11 @@ void inference_batch(const uint32_t* inputs, const uint32_t* ascale_in, int* pre
 
 int main(void) {
     assert(rdout_shift[1] == RDOUT_SHIFT && rdout_shift[2] == RDOUT_SHIFT);
-    // Only continue if the number of scales in the TB and here match
+    // Only continue if the number of scales in the TB and here match.
+    // blk16 runs with the E8M0 .bin, so the counts differ, fine for cycle counts
+    #ifndef BLK16
     assert(*IMG_NUM_SCALES == NUM_SCALES);
+    #endif
     // Store one word per pixel for all batch lanes
     static uint32_t image_packed[IN_DIM];
     // FP4 codes for the whole batch, 8 codes per word

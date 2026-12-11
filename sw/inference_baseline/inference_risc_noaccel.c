@@ -1,6 +1,11 @@
 // MLP inference speed baseline on CVE2, no MAC accelerator
 
+// Block size picked by BLK in the make, 32 unless BLK=16
+#ifdef BLK16
+#include "weights_blk16_pkgUINT32_scaleE4M3.h"
+#else
 #include "weights_blk32_pkgUINT32_scaleE8M0.h"
+#endif
 #include "image.h"
 
 // Network dimensions, picked by DS_* from the make DATASET.

@@ -108,6 +108,14 @@ CFLAGS += -DIMAGE_BIN_FILE='"test_$(SIZE).bin"' -DN_SAMPLES=$(N_SAMPLES) -DRDOUT
 # DS_MNIST / DS_FASHION / DS_CIFAR10 / DS_CIFAR100, picks the layer dimensions
 CFLAGS += -DDS_$(shell echo $(DATASET) | tr '[:lower:]' '[:upper:]')
 
+# block size: 32 uses the blk32 E8M0 header, 16 the blk16 E4M3 header
+BLK ?= 32
+ifeq ($(BLK),16)
+CFLAGS += -DBLK16
+else ifneq ($(BLK),32)
+$(error BLK must be 16 or 32, got $(BLK))
+endif
+
 FPGA ?= 0
 ifeq ($(FPGA),1)
 CFLAGS += -DFPGA

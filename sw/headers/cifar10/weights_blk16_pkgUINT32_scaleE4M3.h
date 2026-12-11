@@ -5,13 +5,13 @@
 // w*_fp4[((I_tile * num_K_blocks + K_block) * K1_STEP + K1) * 8 + i]
 // bias in bias*_packed: bf16, packed to the mac_out readout layout
 
-#define K1_STEP_HDR 32
+#define K1_STEP_HDR 16
 #define RDOUT_SHIFT_HDR { 2, 2, 2 }  // activation encode shift per layer
 #define SCALE_FMT_E4M3 1  // scale words are E4M3 (NVFP4)
 #define SCALE_BLK_HDR 16  // K elements per scale
 #define WEIGHTS_PACKED_U32 1  // w*_fp4 are uint32, 8 codes/word
 
-// w1_fp4: out_dim=256 in_dim=3072, 32 I-tiles x 96 K-blocks
+// w1_fp4: out_dim=256 in_dim=3072, 32 I-tiles x 192 K-blocks
 #define W1_FP4_ROWS 256
 #define W1_FP4_COLS 3072
 static const uint32_t w1_fp4[98304] = {
@@ -13233,7 +13233,7 @@ static const uint32_t ascale1[384] = {
     0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828
 };
 
-// w2_fp4: out_dim=96 in_dim=256, 12 I-tiles x 8 K-blocks
+// w2_fp4: out_dim=96 in_dim=256, 12 I-tiles x 16 K-blocks
 #define W2_FP4_ROWS 96
 #define W2_FP4_COLS 256
 static const uint32_t w2_fp4[3072] = {
@@ -13705,7 +13705,7 @@ static const uint32_t ascale2[32] = {
     0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828, 0x28282828
 };
 
-// w3_fp4: out_dim=10 in_dim=96, 2 I-tiles x 3 K-blocks
+// w3_fp4: out_dim=10 in_dim=96, 2 I-tiles x 6 K-blocks
 #define W3_FP4_ROWS 10
 #define W3_FP4_COLS 96
 static const uint32_t w3_fp4[192] = {
