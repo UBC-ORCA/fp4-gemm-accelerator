@@ -102,10 +102,25 @@ CFLAGS := \
 	-nostdlib \
 	-ffreestanding
 
+# image size, readout shift and RAM size, derived from DATASET
+# (CIFAR-10 needs 512K, sim only, the FPGA has 108K)
+ifeq ($(DATASET),cifar10)
+IMG_BYTES   := 1536
+RDOUT_SHIFT ?= 2
+RAM_SIZE    := 512K
+else
+IMG_BYTES   := 392
+RDOUT_SHIFT ?= 3
+RAM_SIZE    := 108K
+endif
+
+CFLAGS += -DIMAGE_BIN_FILE='"test_$(SIZE).bin"' -DN_SAMPLES=$(N_SAMPLES) -DIMG_BYTES=$(IMG_BYTES) -DRDOUT_SHIFT=$(RDOUT_SHIFT)
+
+# DS_MNIST / DS_FASHION / DS_CIFAR10, picks the layer dimensions
+CFLAGS += -DDS_$(shell echo $(DATASET) | tr '[:lower:]' '[:upper:]')
+
 # FPGA=1 uses start_fpga.S + auto-incrementing UART pointer; FPGA=0 (default)
 # uses the simulator start.S / UART.
-CFLAGS += -DIMAGE_BIN_FILE='"test_$(SIZE).bin"' -DN_SAMPLES=$(N_SAMPLES) -DIMG_BYTES=392
-
 FPGA ?= 0
 ifeq ($(FPGA),1)
 CFLAGS += -DFPGA
@@ -119,6 +134,7 @@ LDFLAGS := \
 	-I ../generic \
 	-I ../headers_nv/$(DATASET) \
 	-T $(LINKER_SCRIPT) \
+	-Wl,--defsym=__ram_size=$(RAM_SIZE) \
 	-Wl,-Map=$(MAP_FILE)
 
 ###############################################################################

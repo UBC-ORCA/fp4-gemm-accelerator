@@ -4,13 +4,22 @@
 #include "weights_blk16_pkgUINT32_scaleE4M3.h"
 #include "image.h"
 
-// Network dimensions for the MLP layers
-#define IN_REAL   784             // real MNIST pixels
-#define IN_DIM    784             // K the gemm reduces: 49 blocks of 16, no pad needed
-#define IN_VPAD   800             // image buffer padded to a whole vreg: 25*32=800
-#define L1_DIM    128
-#define L2_DIM     96
-#define OUT_DIM    10
+// Network dimensions for the MLP layers, picked by DS_* from the make DATASET
+#if defined(DS_CIFAR10)
+  #define IN_REAL  3072           // 32*32*3 rgb
+  #define IN_DIM   3072           // K the gemm reduces: 192 blocks of 16, no pad needed
+  #define IN_VPAD  3072           // image buffer padded to a whole vreg: 96*32=3072
+  #define L1_DIM    256
+  #define L2_DIM     96
+  #define OUT_DIM    10
+#else
+  #define IN_REAL   784           // 28*28 greyscale
+  #define IN_DIM    784           // K the gemm reduces: 49 blocks of 16, no pad needed
+  #define IN_VPAD   800           // image buffer padded to a whole vreg: 25*32=800
+  #define L1_DIM    128
+  #define L2_DIM     96
+  #define OUT_DIM    10
+#endif
 
 #define BATCH       8             // Parallel batch size for MNIST samples
 #define TT          8             // Tile dimension for 8x8 MACs        
@@ -42,6 +51,11 @@ _Static_assert(IN_VPAD % VL == 0 && IN_VPAD >= IN_DIM, "image buffer covers whol
 
 // Read-out shift per layer (already in hardware, used for assert)
 static const int rdout_shift[3] = RDOUT_SHIFT_HDR;
+
+// Read-out shift the RTL is built with, set by the make from DATASET
+#ifndef RDOUT_SHIFT
+#define RDOUT_SHIFT 3
+#endif
 
 // Enable performance counters
 #define PERF_COUNTERS
@@ -602,7 +616,8 @@ void inference_batch(const uint32_t* inputs, const uint32_t* ascale_in, int* pre
 }
 
 int main(void) {
-    assert(rdout_shift[1] == 3 && rdout_shift[2] == 3);
+    // the readout lut is built for one shift, so the header has to agree
+    assert(rdout_shift[1] == RDOUT_SHIFT && rdout_shift[2] == RDOUT_SHIFT);
     // Only continue if the number of scales in the TB and here match
     assert(*IMG_NUM_SCALES == NUM_SCALES);
     // Store one word per pixel for all batch lanes
@@ -638,7 +653,7 @@ int main(void) {
             for (int j = 0; j < n; j++) {
                 image_load(s + j);
                 const volatile uint32_t *stage32 = (const volatile uint32_t *)IMG_STAGE;
-                for (int w = 0; w < IN_REAL/8; w++) {   // 98 words = 784 pixel codes
+                for (int w = 0; w < IN_REAL/8; w++) {   // 8 pixel codes per word
                     stage_buf[j][w] = stage32[w];
                 }
                 truth[j] = *IMG_LABEL;
@@ -676,7 +691,7 @@ int main(void) {
                 }
             }
 
-            // K pad tail (784..799) fills the last vreg's unused hi half, keep it zero
+            // K pad tail (MNIST 784..799) fills the last vreg's unused hi half, keep it zero
             for (int p = IN_REAL; p < IN_VPAD; p++) {
                 image_packed[p] = 0;
             }

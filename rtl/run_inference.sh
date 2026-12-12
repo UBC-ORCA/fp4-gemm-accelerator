@@ -34,7 +34,8 @@ run_inference.sh - launch a CVE2 FP4 MNIST inference build under Verilator
   ./run_inference.sh <version> [dataset] [size] [options]
 
   version : baseline | novec | hardware | int4 | nvfp4   (required)
-  dataset : mnist | fashion                (default: mnist)
+  dataset : mnist | fashion | cifar10      (default: mnist)
+            cifar10 needs the sim built with: make -f sim.mk run DATASET=cifar10
   size    : 8 | 80 | 400 | 1k | 2k | 10k   (default: 80 | UPDATE IN C)
 
 Run ./run_inference.sh --help for the full option list.
@@ -77,7 +78,7 @@ TRACE_WAVE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     baseline|novec|hardware|int4|nvfp4) VERSION="$1" ;;
-    mnist|fashion)     DATASET="$1" ;;
+    mnist|fashion|cifar10)     DATASET="$1" ;;
     8|test_8|test8)          SIZE=8 ;;
     80|test_80|test80)          SIZE=80 ;;
     400|test_400|test400)          SIZE=400 ;;
@@ -114,6 +115,7 @@ IMG_BYTES=784                                  # legacy .bin: raw pixels, no sca
 if [[ $VERSION == nvfp4 ]]; then
   DATA="../sw/headers_nv/${DATASET}/test_${SIZE}.bin"
   IMG_BYTES=392                                # NVFP4 .bin: packed FP4 codes + E4M3 scales
+  [[ $DATASET == cifar10 ]] && IMG_BYTES=1536  # 3072 codes, two per byte
 fi
 
 if [[ $YES -eq 0 && -t 0 ]]; then

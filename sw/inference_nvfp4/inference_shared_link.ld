@@ -1,8 +1,10 @@
 ENTRY(_start)
 
+/* RAM requirements differ for each dataset build
+   CIFAR-10 needs 512K, MNIST needs 108 KB */
 MEMORY
 {
-  RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 108K
+  RAM (rwx) : ORIGIN = 0x00000000, LENGTH = DEFINED(__ram_size) ? __ram_size : 108K
 }
 
 SECTIONS

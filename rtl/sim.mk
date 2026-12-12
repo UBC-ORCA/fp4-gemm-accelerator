@@ -55,7 +55,18 @@ RTL := rtl
 # Subsystems: MAC (mac unit/array/controller/mac8x8), BRAM (accumulator bram),
 #             CF (cf dispatch unit), ADDER (bf16 adder), CPU (core/alu trace)
 ###############################################################################
-DBG_DEFINES := $(if $(MAC_DEBUG),+define+MAC_DEBUG) \
+# dataset the sim is built for: sets the readout shift bf16_to_fp4 uses, which
+# follows the model's hardtanh clamp (mnist/fashion +-0.5 -> 3, cifar10 +-1.0 -> 2).
+# override RDOUT_SHIFT to force it
+DATASET ?= mnist
+ifeq ($(DATASET),cifar10)
+RDOUT_SHIFT ?= 2
+else
+RDOUT_SHIFT ?= 3
+endif
+
+DBG_DEFINES := +define+RDOUT_SHIFT=$(RDOUT_SHIFT) \
+               $(if $(MAC_DEBUG),+define+MAC_DEBUG) \
                $(if $(BRAM_DEBUG),+define+BRAM_DEBUG) \
                $(if $(CF_DEBUG),+define+CF_DEBUG) \
                $(if $(ADDER_DEBUG),+define+ADDER_DEBUG) \
